@@ -1,98 +1,101 @@
-/** Shared Scribe (audio-stream) HTTP helpers. Read env inside callers. */
+/**
+ * Scribe HTTP client for the agent.
+ * Mirrors artifacts/interview-copilot/src/lib/api.ts — same shapes and
+ * endpoints — with an absolute base from SCRIBE_API_BASE (required).
+ */
 
-export type JsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | JsonValue[]
-  | { [key: string]: JsonValue };
-
-export type ScribeHttpResult = {
-  ok: boolean;
-  status: number;
-  url: string;
-  body: JsonValue;
-  error?: string;
+export type TranscriptListItem = {
+  id: string;
+  title: string;
+  original_filename: string;
+  audio_duration: number | null;
+  language_code: string | null;
+  word_count: number;
+  summary_excerpt: string | null;
+  text_excerpt: string;
+  created_at: string;
 };
 
-function asJsonValue(value: unknown): JsonValue {
-  if (
-    value === null ||
-    typeof value === "string" ||
-    typeof value === "number" ||
-    typeof value === "boolean"
-  ) {
-    return value;
-  }
-  if (Array.isArray(value)) {
-    return value.map(asJsonValue);
-  }
-  if (typeof value === "object") {
-    const out: { [key: string]: JsonValue } = {};
-    for (const [k, v] of Object.entries(value)) {
-      out[k] = asJsonValue(v);
-    }
-    return out;
-  }
-  return String(value);
-}
+export type TranscriptRelation = {
+  id: string;
+  direction: "outgoing" | "incoming";
+  kind: string;
+  note: string | null;
+  other_id: string;
+  other_title: string;
+  created_at: string;
+};
+
+export type TranscriptDetail = {
+  id: string;
+  title: string;
+  text: string;
+  original_filename: string;
+  audio_duration: number | null;
+  language_code: string | null;
+  word_count: number;
+  summary: string | null;
+  bullets: string[] | null;
+  created_at: string;
+  updated_at: string;
+  relations: TranscriptRelation[];
+};
 
 export function scribeApiBase(): string {
   const raw = process.env.SCRIBE_API_BASE?.trim();
-  const base = (raw && raw.length > 0
-    ? raw
-    : "https://audio-stream-r4e6.onrender.com/api"
-  ).replace(/\/+$/, "");
-  return base;
+  if (!raw) {
+    throw new Error(
+      "SCRIBE_API_BASE is not set. Set the deployment secret to the Scribe API base (…/api).",
+    );
+  }
+  return raw.replace(/\/+$/, "");
 }
 
-export async function scribeFetch(
-  path: string,
-  init?: RequestInit,
-): Promise<ScribeHttpResult> {
-  const base = scribeApiBase();
-  const url = `${base}${path.startsWith("/") ? path : `/${path}`}`;
+async function jsonOrThrow<T>(p: Promise<Response>): Promise<T> {
+  const res = await p;
+  const text = await res.text();
+  let data: unknown = null;
   try {
-    const res = await fetch(url, {
-      ...init,
-      headers: {
-        Accept: "application/json",
-        ...(init?.body ? { "Content-Type": "application/json" } : {}),
-        ...(init?.headers ?? {}),
-      },
-    });
-    const text = await res.text();
-    let body: JsonValue = null;
-    if (text.length > 0) {
-      try {
-        body = asJsonValue(JSON.parse(text));
-      } catch {
-        body = text.slice(0, 2000);
-      }
-    }
-    const errorFromBody =
-      typeof body === "object" &&
-      body !== null &&
-      !Array.isArray(body) &&
-      typeof body.error === "string"
-        ? body.error
-        : undefined;
-    return {
-      ok: res.ok,
-      status: res.status,
-      url,
-      body,
-      error: res.ok ? undefined : errorFromBody ?? `HTTP ${res.status}`,
-    };
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    return {
-      ok: false,
-      status: 0,
-      url,
-      body: null,
-      error: message,
-    };
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    throw new Error(text || `HTTP ${res.status}`);
   }
+  if (!res.ok) {
+    const errMsg =
+      typeof data === "object" && data && "error" in data
+        ? String((data as { error: unknown }).error)
+        : `HTTP ${res.status}`;
+    throw new Error(errMsg);
+  }
+  return data as T;
 }
+
+function url(path: string): string {
+  const base = scribeApiBase();
+  return `${base}${path.startsWith("/") ? path : `/${path}`}`;
+}
+
+export const api = {
+  health: () => jsonOrThrow<{ status: string }>(fetch(url("/healthz"))),
+
+  list: () =>
+    jsonOrThrow<{ transcripts: TranscriptListItem[] }>(
+      fetch(url("/transcripts")),
+    ),
+
+  get: (id: string) =>
+    jsonOrThrow<TranscriptDetail>(fetch(url(`/transcripts/${id}`))),
+
+  summarize: (
+    id: string,
+    mode: "summary" | "bullets",
+    save = true,
+  ) =>
+    jsonOrThrow<{ summary?: string; bullets?: string[] }>(
+      fetch(url(`/transcripts/${id}/summarize`), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode, save }),
+      }),
+    ),
+};

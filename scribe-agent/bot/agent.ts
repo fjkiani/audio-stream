@@ -9,8 +9,9 @@ export default defineAgent({
     ],
   },
   hosting: {
-    // Scribe API host from render.yaml (override via SCRIBE_API_BASE).
-    egressDomains: ["audio-stream-r4e6.onrender.com"],
+    // Render hosts the Scribe API (see repo render.yaml). SCRIBE_API_BASE
+    // must point at a host under this allowlist.
+    egressDomains: ["*.onrender.com"],
     secretNames: ["SCRIBE_API_BASE"],
   },
 });

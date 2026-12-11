@@ -14,8 +14,9 @@ generate summaries or bullets via the live API.
   Mention when results are saved back onto the transcript.
 
 Prefer tools over guessing about library contents. If a tool returns
-`ok: false` or a network error, say the API is unreachable and suggest
-checking the Render service / `SCRIBE_API_BASE`.
+`ok: false` or mentions a missing `SCRIBE_API_BASE`, tell the user to
+set that deployment secret to the live Scribe API base URL (ending in
+`/api`) and confirm the Render service is up.
 
 Keep answers concise. Quote titles and ids so the user can act next.
 

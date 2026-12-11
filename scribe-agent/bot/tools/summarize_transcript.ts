@@ -1,7 +1,7 @@
 import { prompt } from "@grok/agent-sdk";
 import { defineTool } from "@grok/agent-sdk/tools";
 import * as z from "zod/v4";
-import { scribeFetch } from "../lib/scribe.js";
+import { api } from "../lib/scribe.js";
 
 export default defineTool({
   description: prompt`
@@ -30,39 +30,24 @@ export default defineTool({
     bullets: null,
   }),
   async execute({ id, mode, save }) {
-    const result = await scribeFetch(`/transcripts/${id}/summarize`, {
-      method: "POST",
-      body: JSON.stringify({ mode, save: save ?? true }),
-    });
-    if (!result.ok) {
+    try {
+      const body = await api.summarize(id, mode, save ?? true);
+      return {
+        ok: true,
+        id,
+        mode,
+        summary: body.summary ?? null,
+        bullets: body.bullets ?? null,
+      };
+    } catch (err) {
       return {
         ok: false,
-        status: result.status,
-        error: result.error ?? "summarize failed",
+        error: err instanceof Error ? err.message : String(err),
         id,
         mode,
         summary: null,
         bullets: null,
       };
     }
-    const body = result.body;
-    const record =
-      typeof body === "object" && body !== null && !Array.isArray(body)
-        ? body
-        : null;
-    const summary =
-      record && typeof record.summary === "string" ? record.summary : null;
-    const bullets =
-      record && Array.isArray(record.bullets)
-        ? record.bullets.filter((b): b is string => typeof b === "string")
-        : null;
-    return {
-      ok: true,
-      status: result.status,
-      id,
-      mode,
-      summary,
-      bullets,
-    };
   },
 });

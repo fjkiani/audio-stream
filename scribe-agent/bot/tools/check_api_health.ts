@@ -1,6 +1,6 @@
 import { prompt } from "@grok/agent-sdk";
 import { defineTool } from "@grok/agent-sdk/tools";
-import { scribeApiBase, scribeFetch } from "../lib/scribe.js";
+import { api, scribeApiBase } from "../lib/scribe.js";
 
 export default defineTool({
   description: prompt`
@@ -10,14 +10,15 @@ export default defineTool({
   `,
   effect: "read",
   async execute() {
-    const base = scribeApiBase();
-    const result = await scribeFetch("/healthz");
-    return {
-      base,
-      healthy: result.ok,
-      status: result.status,
-      body: result.body,
-      error: result.error ?? null,
-    };
+    try {
+      const base = scribeApiBase();
+      const body = await api.health();
+      return { ok: true, base, body };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
   },
 });
